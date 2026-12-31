@@ -25,7 +25,11 @@ copy of the app looks for updates.
 1. Raise the version in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`.
 2. Write `docs/releases/<version>.md`. The app shows its first paragraph.
 3. `cargo tauri build` in `src-tauri`, then commit and push.
-4. `python scripts/publish-release.py` (`--dry-run` uploads nothing).
+4. `python scripts/publish-release.py` (`--dry-run` uploads nothing). About 11 minutes on
+   a 170 KB/s upload.
+
+`scripts/test-update.ps1` updates an older installed copy from inside the app and checks
+that settings and history survive. Run it in a normal terminal.
 
 **Back up `~/.ytmusic/updater.key`.** Installed copies only accept updates signed
 with it. If it's lost, everyone has to install the next version by hand; if it
