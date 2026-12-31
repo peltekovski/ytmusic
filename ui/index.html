@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>YTMusic</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<svg hidden>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m-5-4.5 5 5 5-5M5 20h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+  <symbol id="i-convert" viewBox="0 0 24 24"><path d="M4 9h14l-4-4M20 15H6l4 4"/></symbol>
+  <symbol id="i-quality" viewBox="0 0 24 24"><path d="M4 19V9m4 10V5m4 14v-8m4 8v-4m4 4v-1.5"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11m0-11-11 11"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 18V6.5h6l2 2.5h9v9z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M9 17.5V6l9-2v11.5"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="15.5" cy="15.5" r="2.5"/></symbol>
+</svg>
+
+<aside>
+  <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4m4-7v10m8-10v10m4-7v4M12 4v14m-3-3 3 3.2L15 15"/></svg>YTMusic</div>
+  <nav aria-label="Screens">
+    <button data-screen="download"><svg class="i"><use href="#i-download"/></svg>Download</button>
+    <button data-screen="search"><svg class="i"><use href="#i-search"/></svg>Search</button>
+    <button data-screen="convert"><svg class="i"><use href="#i-convert"/></svg>Convert</button>
+    <button data-screen="check"><svg class="i"><use href="#i-quality"/></svg>Check quality</button>
+    <button data-screen="settings"><svg class="i"><use href="#i-settings"/></svg>Settings</button>
+  </nav>
+  <div id="update-card" role="status" hidden>
+    <strong id="update-title"></strong>
+    <p class="mute" id="update-note"></p>
+    <span class="meter" id="update-meter" hidden><i></i></span>
+    <button class="primary" id="update-install">Install and restart</button>
+  </div>
+  <button id="queue-card" data-screen="queue" hidden>
+    <span id="queue-title"></span>
+    <span id="queue-note" class="mute"></span>
+    <span class="meter"><i id="queue-meter"></i></span>
+  </button>
+</aside>
+
+<main>
+  <div id="banner" role="alert" hidden><span></span><button class="icon" aria-label="Dismiss"><svg class="i"><use href="#i-x"/></svg></button></div>
+
+  <section id="download" aria-label="Download" hidden>
+    <form class="bigfield" id="link-form">
+      <input id="link" type="text" placeholder="Paste a YouTube or YouTube Music link" aria-label="YouTube link" autocomplete="off" spellcheck="false">
+      <button class="primary" id="link-go">Load</button>
+    </form>
+    <p class="message" id="link-message" role="status"></p>
+    <div class="empty" id="download-empty">
+      <h1>Paste a link to start</h1>
+      <p>A single video, an album or a whole playlist. You pick the tracks before anything downloads.</p>
+    </div>
+    <div class="list-head" id="download-head" hidden>
+      <div><h1 id="download-title"></h1><p class="mute" id="download-sub"></p></div>
+    </div>
+    <ul class="tracks" id="download-list"></ul>
+    <div class="bar" id="download-bar" hidden></div>
+  </section>
+
+  <section id="search" aria-label="Search" hidden>
+    <form class="bigfield" id="search-form">
+      <input id="query" type="text" placeholder="Search YouTube Music" aria-label="Search YouTube Music" autocomplete="off" spellcheck="false">
+      <button class="primary" id="search-go">Search</button>
+    </form>
+    <div class="segments" id="search-kind" role="radiogroup" aria-label="What to search">
+      <label><input type="radio" name="kind" value="songs" checked>Songs</label>
+      <label><input type="radio" name="kind" value="videos">Videos</label>
+    </div>
+    <p class="message" id="search-message" role="status"></p>
+    <div class="empty" id="search-empty">
+      <h1>Find a track</h1>
+      <p>Songs come with a proper artist, album and square cover. Many remixes and bootlegs only exist under Videos.</p>
+    </div>
+    <ul class="tracks" id="search-list"></ul>
+    <button id="search-more" hidden>Show more</button>
+    <div class="bar" id="search-bar" hidden></div>
+  </section>
+
+  <section id="convert" aria-label="Convert" hidden>
+    <div class="drop" id="drop">
+      <svg class="i"><use href="#i-convert"/></svg>
+      <h1>Drop files or folders here</h1>
+      <p class="mute">MP4, WAV, FLAC, M4A, AIFF and more. Your originals stay as they are.</p>
+      <div class="row"><button id="add-files">Add files</button><button id="add-folder">Add folder</button></div>
+    </div>
+    <p class="message" id="convert-message" role="status"></p>
+    <div class="options">
+      <div class="segments" id="convert-format" role="radiogroup" aria-label="Convert to"></div>
+      <div class="segments" id="convert-quality" role="radiogroup" aria-label="MP3 quality"></div>
+      <button class="path" id="convert-folder" title="Change the output folder"></button>
+    </div>
+    <ul class="tracks" id="convert-list"></ul>
+    <div class="bar" id="convert-bar" hidden></div>
+  </section>
+
+  <section id="check" aria-label="Check quality" hidden>
+    <div class="drop" id="check-drop">
+      <svg class="i"><use href="#i-quality"/></svg>
+      <h1>Is it really 320?</h1>
+      <p class="mute">Drop files or folders here. Low bit rates cut off the highest sounds, and saving a file bigger never brings them back, so the cut shows what it was made from. Nothing is changed.</p>
+      <div class="row"><button id="check-files">Add files</button><button id="check-folder">Add folder</button></div>
+    </div>
+    <p class="message" id="check-message" role="status"></p>
+    <div class="segments" id="check-filter" role="radiogroup" aria-label="Show" hidden></div>
+    <ul class="tracks" id="check-list"></ul>
+    <div class="bar" id="check-bar" hidden></div>
+  </section>
+
+  <section id="settings" aria-label="Settings" hidden>
+    <h1>Settings</h1>
+    <div class="setting">
+      <div><h2>Format</h2></div>
+      <div><div class="segments" id="set-format" role="radiogroup" aria-label="Format"></div><p class="mute" id="format-note"></p></div>
+    </div>
+    <div class="setting" id="quality-row">
+      <div><h2>MP3 quality</h2></div>
+      <div><div class="segments" id="set-quality" role="radiogroup" aria-label="MP3 quality"></div><p class="mute">V0 follows the music and is all YouTube audio needs. A higher number makes bigger files, not better sound.</p></div>
+    </div>
+    <div class="setting">
+      <div><h2>Save to</h2></div>
+      <div>
+        <button class="path" id="set-folder" title="Change the folder"></button>
+        <label class="check"><input type="checkbox" id="set-playlists">Give each playlist its own folder</label>
+      </div>
+    </div>
+    <div class="setting">
+      <div><h2><label for="set-template">File name</label></h2></div>
+      <div>
+        <input id="set-template" type="text" autocomplete="off" spellcheck="false" aria-describedby="template-preview">
+        <p id="template-preview" role="status"></p>
+        <p class="mute">Use {artist}, {title} and {album}. “(Official Video)”, “HD” and the like are removed; remix and edit names stay.</p>
+      </div>
+    </div>
+    <div class="setting">
+      <div><h2>Inside each file</h2></div>
+      <div>
+        <label class="check"><input type="checkbox" id="set-tags">Artist and title tags</label>
+        <label class="check"><input type="checkbox" id="set-cover">Cover art</label>
+      </div>
+    </div>
+    <div class="setting">
+      <div><h2>Downloader</h2></div>
+      <div>
+        <div class="row"><span id="ytdlp-version"></span><button id="ytdlp-update">Check for update</button></div>
+        <p class="mute" id="ytdlp-note" role="status">yt-dlp does the downloading. When YouTube changes and downloads start failing, an update usually fixes it.</p>
+      </div>
+    </div>
+    <div class="setting">
+      <div><h2>YTMusic</h2></div>
+      <div>
+        <div class="row"><span id="app-version"></span><button id="app-update">Check for update</button></div>
+        <p class="mute" id="app-note" role="status">YTMusic also looks for a new version when it starts.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="queue" aria-label="All downloads" hidden>
+    <div class="list-head"><div><h1>This session</h1><p class="mute" id="queue-sub"></p></div></div>
+    <ul class="tracks" id="queue-list"></ul>
+    <div class="bar" id="queue-bar"></div>
+  </section>
+</main>
+</body>
+</html>
