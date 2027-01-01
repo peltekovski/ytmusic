@@ -1,5 +1,6 @@
 # Follows BUILDING.md on a clean Windows and a clean Mac, so the guide stays true.
-# Real downloads are left out: YouTube refuses most requests from GitHub's servers.
+# Real downloads run only when started by hand, and may fail without a fault here:
+# YouTube refuses many requests from GitHub's servers.
 name: Check
 
 on:
@@ -22,7 +23,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -38,6 +39,12 @@ jobs:
       - name: Tests
         working-directory: src-tauri
         run: cargo test
+
+      - name: Real downloads
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        working-directory: src-tauri
+        run: cargo test -- --ignored --skip survey --skip dump
 
       - name: Build the app
         if: runner.os == 'macOS'
@@ -62,7 +69,7 @@ jobs:
           osascript -e 'quit app "YTMusic"' || true
           sleep 3
           ! pgrep -lf YTMusic.app/Contents/MacOS
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: runner.os == 'macOS' && always()
         with:
           name: screenshot-${{ matrix.os }}
