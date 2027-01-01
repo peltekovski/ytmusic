@@ -3,7 +3,7 @@
 ## Mac
 
 Works on Apple silicon and Intel, macOS 12.3 or newer. It needs about 5 GB of free
-space, mostly for the tools. Open **Terminal** and go through these one at a time.
+space besides Apple's tools. Open **Terminal** and go through these one at a time.
 
 1. Install Apple's command line tools. Click **Install** in the window that appears and
    wait until it's done. If it says they're already installed, that's fine.
