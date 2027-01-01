@@ -1,63 +1,24 @@
 //! Child processes: no console window, and nothing outlives the app.
 //!
-//! Every child goes into its own Windows job object. Killing the job ends the
-//! whole tree (yt-dlp starts FFmpeg and Deno itself), and because the job is
-//! marked kill-on-close, Windows does the same if the app exits or crashes.
+//! yt-dlp starts FFmpeg and Deno itself, so stopping always means the whole tree;
+//! `windows.rs` and `unix.rs` hold each system's way of doing that.
 //! Nothing is ever looked up by name, so other programs are never touched.
 
 use std::io::{BufRead, BufReader, Read};
-use std::os::windows::io::AsRawHandle;
-use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
-use windows_sys::Win32::System::JobObjects::*;
-use windows_sys::Win32::System::Threading::{BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW};
-
-struct Job(HANDLE);
-// A job handle is a process-wide kernel handle; Windows allows use from any thread.
-unsafe impl Send for Job {}
-unsafe impl Sync for Job {}
-
-impl Job {
-    fn new() -> std::io::Result<Job> {
-        unsafe {
-            let handle = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-            if handle.is_null() {
-                return Err(std::io::Error::last_os_error());
-            }
-            let job = Job(handle);
-            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            let ok = SetInformationJobObject(
-                handle,
-                JobObjectExtendedLimitInformation,
-                &info as *const _ as *const _,
-                std::mem::size_of_val(&info) as u32,
-            );
-            if ok == 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(job)
-        }
-    }
-
-    fn kill(&self) {
-        unsafe { TerminateJobObject(self.0, 1) };
-    }
-}
-
-impl Drop for Job {
-    fn drop(&mut self) {
-        unsafe { CloseHandle(self.0) };
-    }
-}
+#[cfg(unix)]
+#[path = "proc/unix.rs"]
+mod os;
+#[cfg(windows)]
+#[path = "proc/windows.rs"]
+mod os;
 
 #[derive(Default)]
 struct StopState {
     stopped: bool,
-    running: Option<Arc<Job>>,
+    running: Option<os::Tree>,
 }
 
 /// Stops one piece of work, including whatever process it has running.
@@ -68,8 +29,8 @@ impl Stop {
     pub fn stop(&self) {
         let mut s = self.0.lock().unwrap();
         s.stopped = true;
-        if let Some(job) = &s.running {
-            job.kill();
+        if let Some(tree) = &s.running {
+            tree.kill();
         }
     }
 
@@ -98,9 +59,9 @@ pub fn run(cmd: &mut Command, stop: &Stop, mut on_line: impl FnMut(&str)) -> std
 pub fn run_with(cmd: &mut Command, stop: &Stop, read: impl FnOnce(&mut dyn BufRead)) -> std::io::Result<Finished> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        // Below normal: converting must not make rekordbox or playback stutter.
-        .creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
+        .stderr(Stdio::piped());
+    // At low priority: converting must not make rekordbox or playback stutter.
+    os::prepare(cmd);
 
     let mut child = {
         // Held across the spawn, so a stop arriving now is seen before or after, never missed.
@@ -108,16 +69,16 @@ pub fn run_with(cmd: &mut Command, stop: &Stop, read: impl FnOnce(&mut dyn BufRe
         if s.stopped {
             return Ok(Finished { ok: false, stderr: String::new() });
         }
-        let job = Arc::new(Job::new()?);
         let mut child = cmd.spawn().map_err(|e| {
             std::io::Error::new(e.kind(), format!("could not start {}: {e}", cmd.get_program().to_string_lossy()))
         })?;
-        if unsafe { AssignProcessToJobObject(job.0, child.as_raw_handle() as HANDLE) } == 0 {
-            let e = std::io::Error::last_os_error();
-            let _ = child.kill();
-            return Err(e);
+        match os::Tree::of(&child) {
+            Ok(tree) => s.running = Some(tree),
+            Err(e) => {
+                let _ = child.kill();
+                return Err(e);
+            }
         }
-        s.running = Some(job);
         child
     };
 
@@ -140,11 +101,18 @@ mod tests {
     use super::*;
     use std::time::{Duration, Instant};
 
+    fn shell(windows: &str, unix: &str) -> Command {
+        let (program, flag, line) = if cfg!(windows) { ("cmd", "/c", windows) } else { ("sh", "-c", unix) };
+        let mut c = Command::new(program);
+        c.args([flag, line]);
+        c
+    }
+
     #[test]
     fn collects_output_and_exit_code() {
         let mut lines = Vec::new();
         let r = run(
-            Command::new("cmd").args(["/c", "echo one& echo two& echo bad 1>&2& exit 3"]),
+            &mut shell("echo one& echo two& echo bad 1>&2& exit 3", "echo one; echo two; echo bad >&2; exit 3"),
             &Stop::default(),
             |l| lines.push(l.trim().to_string()),
         )
@@ -162,11 +130,11 @@ mod tests {
             s2.stop();
         });
         let start = Instant::now();
-        // cmd starts ping; if only cmd died, ping would hold the pipe open for 20 s.
-        let r = run(Command::new("cmd").args(["/c", "ping -n 20 127.0.0.1"]), &stop, |_| {}).unwrap();
+        // The shell starts a second program; if only the shell died, that one would hold the pipe open for 20 s.
+        let r = run(&mut shell("ping -n 20 127.0.0.1", "sleep 20; true"), &stop, |_| {}).unwrap();
         assert!(!r.ok);
         assert!(start.elapsed() < Duration::from_secs(5), "took {:?}", start.elapsed());
-        assert!(!run(Command::new("cmd").args(["/c", "echo no"]), &stop, |_| panic!("ran after stop")).unwrap().ok);
+        assert!(!run(&mut shell("echo no", "echo no"), &stop, |_| panic!("ran after stop")).unwrap().ok);
     }
 
     #[test]

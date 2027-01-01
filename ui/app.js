@@ -345,6 +345,10 @@ $('ytdlp-update').onclick = async () => {
 
 // ---- Updates of YTMusic ----------------------------------------------------
 
+let installs = true;
+const openSource = () => call('open_source_page');
+$('source-page').onclick = openSource;
+
 /** Quiet at start: being offline then is no reason to complain. */
 async function checkAppUpdate(quiet) {
   $('app-update').disabled = true;
@@ -354,9 +358,11 @@ async function checkAppUpdate(quiet) {
     if (offer) {
       $('update-title').textContent = `YTMusic ${offer.version} is out`;
       $('update-note').textContent = offer.summary;
+      $('update-install').textContent = offer.installs ? 'Install and restart' : 'Get the new source';
+      installs = offer.installs;
       $('update-card').hidden = false;
     }
-    if (offer || !quiet) say('app-note', offer ? `Version ${offer.version} is ready to install, on the left.` : 'You have the newest version.');
+    if (offer || !quiet) say('app-note', offer ? `Version ${offer.version} is out, see the left.` : 'You have the newest version.');
   } catch (e) {
     if (!quiet) say('app-note', problem(e), true, e.detail);
   }
@@ -364,6 +370,7 @@ async function checkAppUpdate(quiet) {
 }
 $('app-update').onclick = () => checkAppUpdate(false);
 $('update-install').onclick = async () => {
+  if (!installs) return openSource();
   $('update-install').disabled = true;
   $('update-meter').hidden = false;
   $('update-note').textContent = 'Downloading. YTMusic restarts by itself when it’s done.';

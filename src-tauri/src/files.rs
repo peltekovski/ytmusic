@@ -1,34 +1,39 @@
 //! Puts finished files in place without ever replacing one that is there.
 
-use std::os::windows::ffi::OsStrExt;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
 
 /// Windows' classic path limit, without its closing NUL. Rust copes with longer
-/// paths, but other programs that open these files may not.
+/// paths, but other programs that open these files may not. Kept on a Mac too, where
+/// it also covers the limit of 255 per name, so that libraries can move between PCs.
 const MAX_PATH_CHARS: usize = 259;
 /// Room for " (999)", so numbering a copy never breaks the limit.
 const COPY_ROOM: usize = 6;
 
-const ERROR_NOT_SAME_DEVICE: i32 = 17;
-const ERROR_FILE_EXISTS: i32 = 80;
-const ERROR_ALREADY_EXISTS: i32 = 183;
-
-fn wide(p: &Path) -> Vec<u16> {
-    p.as_os_str().encode_wide().chain([0]).collect()
-}
-
 /// Moves within one drive; fails if the target exists. (std's rename would replace it.)
+#[cfg(windows)]
 fn move_new(from: &Path, to: &Path) -> std::io::Result<()> {
-    if unsafe { MoveFileExW(wide(from).as_ptr(), wide(to).as_ptr(), 0) } == 0 {
+    use std::os::windows::ffi::OsStrExt;
+    let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>();
+    if unsafe { windows_sys::Win32::Storage::FileSystem::MoveFileExW(wide(from).as_ptr(), wide(to).as_ptr(), 0) } == 0 {
         return Err(std::io::Error::last_os_error());
     }
     Ok(())
 }
 
+/// The same with an empty file that claims the name first and is then replaced. macOS
+/// can rename without replacing, but not on the exFAT sticks DJs use.
+#[cfg(unix)]
+fn move_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::File::create_new(to)?;
+    std::fs::rename(from, to).inspect_err(|_| {
+        let _ = std::fs::remove_file(to);
+    })
+}
+
 fn fit(dir: &Path, stem: &str, ext: &str) -> Result<String, String> {
     let units = |s: &str| s.encode_utf16().count();
-    let used = dir.as_os_str().encode_wide().count() + 1 + 1 + units(ext) + COPY_ROOM;
+    let used = units(&dir.to_string_lossy()) + 1 + 1 + units(ext) + COPY_ROOM;
     let room = MAX_PATH_CHARS.saturating_sub(used);
     if room == 0 {
         return Err(format!(
@@ -55,11 +60,11 @@ pub fn place(src: &Path, dir: &Path, stem: &str, ext: &str) -> Result<PathBuf, S
         let to = dir.join(name);
         match move_new(&from, &to) {
             Ok(()) => return Ok(to),
-            Err(e) => match e.raw_os_error() {
-                Some(ERROR_FILE_EXISTS | ERROR_ALREADY_EXISTS) => n += 1,
+            Err(e) => match e.kind() {
+                ErrorKind::AlreadyExists => n += 1,
                 // Another drive: copy beside the target first, so a half-copied
                 // file never carries the final name.
-                Some(ERROR_NOT_SAME_DEVICE) => {
+                ErrorKind::CrossesDevices => {
                     let id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
                     let part = dir.join(format!("~{id:x}.part"));
                     if let Err(e) = std::fs::copy(&from, &part) {

@@ -204,7 +204,7 @@ fn pick_files(app: AppHandle, window: tauri::WebviewWindow) -> Vec<PathBuf> {
     files.into_iter().filter_map(|f| f.into_path().ok()).collect()
 }
 
-/// Shows a saved file in Explorer, or opens a folder.
+/// Shows a saved file in Explorer or Finder, or opens a folder.
 #[tauri::command]
 fn reveal(app: AppHandle, path: PathBuf) -> Reply<()> {
     if path.is_file() {
@@ -214,6 +214,13 @@ fn reveal(app: AppHandle, path: PathBuf) -> Reply<()> {
         return app.opener().open_path(path.to_string_lossy(), None::<&str>).map_err(|e| e.to_string().into());
     }
     Err(format!("{} isn't there anymore. It may have been moved or renamed.", path.display()).into())
+}
+
+const SOURCE_URL: &str = "https://github.com/peltekovski/ytmusic";
+
+#[tauri::command]
+fn open_source_page(app: AppHandle) -> Reply<()> {
+    app.opener().open_url(SOURCE_URL, None::<&str>).map_err(|e| format!("Could not open {SOURCE_URL}: {e}").into())
 }
 
 #[tauri::command(async)]
@@ -260,7 +267,10 @@ fn setup(app: &mut tauri::App) -> Result<App, String> {
 }
 
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build()).manage(updates::Pending::default());
+    builder
         // One window only: two would fight over the history and the scratch folder.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(w) = app.get_webview_window("main") {
@@ -270,8 +280,6 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(updates::Pending::default())
         .setup(|app| {
             match setup(app) {
                 Ok(state) => {
@@ -286,9 +294,18 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             start, save_settings, preview_name, read_link, cancel_reading, downloaded, download,
-            search, scan_files, convert_files, check_files, stop_jobs, retry_jobs, pick_folder, pick_files, reveal, update_ytdlp,
+            search, scan_files, convert_files, check_files, stop_jobs, retry_jobs, pick_folder, pick_files, reveal, open_source_page, update_ytdlp,
             updates::check_app_update, updates::install_app_update
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running YTMusic");
+        .build(tauri::generate_context!())
+        .expect("error while starting YTMusic")
+        .run(|app, event| {
+            // Windows ends the tools with the app by itself; other systems don't.
+            if let (tauri::RunEvent::Exit, Some(state)) = (event, app.try_state::<App>()) {
+                state.reading.lock().unwrap().stop();
+                state.downloads.stop(None);
+                state.converts.stop(None);
+                state.checks.stop(None);
+            }
+        });
 }

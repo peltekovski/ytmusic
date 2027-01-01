@@ -1,8 +1,11 @@
 [package]
 name = "ytmusic"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2021"
-description = "Download and convert music for a DJ library"
+description = "Download, convert and check music for a DJ library"
+license = "MIT"
+repository = "https://github.com/peltekovski/ytmusic"
+rust-version = "1.85"
 
 [lib]
 name = "ytmusic_lib"
@@ -21,12 +24,12 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
-tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "system-proxy", "zip"] }
-# Windows' own TLS (Schannel), so no C toolchain beyond MSVC is needed.
+# The system's own TLS (Schannel on Windows), so no C toolchain beyond MSVC is needed.
 ureq = { version = "3", default-features = false, features = ["native-tls", "json"] }
 walkdir = "2"
 
 [target.'cfg(windows)'.dependencies]
+tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "system-proxy", "zip"] }
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Security",
@@ -34,6 +37,9 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_JobObjects",
   "Win32_System_Threading",
 ] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 # Reading spectra is far too slow without this.
 [profile.dev]

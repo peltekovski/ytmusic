@@ -1,26 +1,47 @@
 # YTMusic
 
-A Windows app that downloads music from YouTube and YouTube Music, and converts
-audio and video files, for a DJ library. It also checks whether a file really has
-the quality it claims. Rust and Tauri v2 with a plain web UI.
+A free, open-source app for building a DJ library, for Windows and Mac.
 
-## Build
+- **Download** tracks, albums and playlists from YouTube and YouTube Music, with clean
+  file names, tags and cover art. Nothing is ever downloaded twice or overwritten.
+- **Search** YouTube Music from inside the app.
+- **Convert** audio and video files to MP3, M4A, FLAC or WAV.
+- **Check quality**: see whether a 320 or a WAV really is one, or a smaller file saved bigger.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\fetch-tools.ps1   # once, or to bundle newer tools
-cd src-tauri
-cargo test                    # quick tests
-cargo test -- --ignored       # real downloads and searches, needs internet (about 35 s)
-cargo tauri build             # installer in target\release\bundle\nsis
-```
+![The Check quality screen](docs/check-quality.png)
 
-`cargo tauri dev` runs it from source.
+## Get it
+
+**Windows 10 or 11:** download the
+[installer](https://github.com/peltekovski/ytmusic-releases/releases/latest). It isn't
+code-signed, so Windows asks once: choose **More info**, then **Run anyway**. New versions
+install from inside the app.
+
+**Mac:** build it yourself, in six steps you can copy and paste:
+[BUILDING.md](BUILDING.md). It works on Apple silicon and Intel.
+
+**Source code:** `git clone https://github.com/peltekovski/ytmusic.git`, or
+[download it as a ZIP](https://github.com/peltekovski/ytmusic/archive/refs/heads/main.zip).
+
+## Licence
+
+[MIT](LICENSE): use it, change it and share it. What it's built on is in
+[THIRD-PARTY.md](THIRD-PARTY.md). Found a problem?
+[Open an issue](https://github.com/peltekovski/ytmusic/issues).
+
+Download only what you have the right to. YTMusic isn't connected to YouTube or Google.
+
+# For developers
+
+Rust and Tauri v2 with a plain web UI that needs no build step. Building and testing are
+in [BUILDING.md](BUILDING.md).
 
 ## Release
 
-The code is private. Installers are public, without code, at
+Windows installers are at
 [ytmusic-releases](https://github.com/peltekovski/ytmusic-releases), where every
-copy of the app looks for updates.
+copy of the app looks for updates. This repository gets the same version as a tag.
+On a Mac, where everyone builds their own, the app only says that there is newer source.
 
 1. Raise the version in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`.
 2. Write `docs/releases/<version>.md`. The app shows its first paragraph.
@@ -49,10 +70,11 @@ leaks, someone else can sign updates. It must never be committed.
 | `audio.rs`, `tags.rs` | FFmpeg and tag writing |
 | `files.rs` | Placing files without ever replacing one |
 | `tools.rs` | Bundled tools, yt-dlp updates |
-| `proc.rs` | Child processes that end with the app |
+| `proc.rs`, `proc/` | Child processes that end with the app, per system |
 | `ui/` | Interface; no build step |
 
-Data lives in `%LOCALAPPDATA%\com.peltekovski.ytmusic`: `settings.json`,
+Data lives in `%LOCALAPPDATA%\com.peltekovski.ytmusic`, on a Mac in
+`~/Library/Application Support/com.peltekovski.ytmusic`: `settings.json`,
 `history.json` (video ID to file), and `tools\yt-dlp.exe`, the copy the app updates.
 
 ## Decisions
@@ -69,7 +91,10 @@ takes over with titles only, and `parse` in `search.rs` needs updating.
 **A song tag is used only when it equals the video title.** A remix upload can be
 tagged as the original song, which would lose the remix name.
 
-**Numbers.** Two downloads at once: more gets throttled (from playlist-mp3).
+**File names follow Windows' rules on a Mac too**, so a library can move to a PC or
+a USB stick for CDJs.
+
+**Numbers.** Two downloads at once: more gets throttled.
 Path limit 259: Windows. M4A at 256 kbps when re-encoding: what Apple's store uses.
 FLAC and WAV are 16-bit unless a lossless source has more.
 YouTube audio measured at 130 to 160 kbps, hence MP3 V0 as the default.

@@ -134,7 +134,7 @@ pub fn check_template(template: &str) -> Result<(), String> {
         return Err("Only {artist}, {title} and {album} can be used.".into());
     }
     if let Some(c) = rest.chars().find(|c| "<>:\"/\\|?*".contains(*c)) {
-        return Err(format!("Windows doesn't allow {c} in a file name."));
+        return Err(format!("A file name can't contain {c}."));
     }
     Ok(())
 }
@@ -163,7 +163,8 @@ pub fn file_stem(template: &str, n: &Names) -> String {
     safe_name(&s)
 }
 
-/// Makes text usable as one Windows file or folder name.
+/// Makes text usable as one file or folder name. Windows' rules apply on a Mac too:
+/// its own are looser, and USB sticks for CDJs follow Windows'.
 pub fn safe_name(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {

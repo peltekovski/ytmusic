@@ -20,6 +20,20 @@ const RELEASE_FILES: &str = "https://github.com/yt-dlp/yt-dlp/releases/download"
 /// the button. Replies measured here on 2026-12-31 took under 2 s.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// What yt-dlp calls its program for this system on its releases page.
+const YTDLP_ASSET: &str = if cfg!(windows) {
+    "yt-dlp.exe"
+} else if cfg!(target_os = "macos") {
+    "yt-dlp_macos"
+} else {
+    "yt-dlp_linux"
+};
+
+/// A program's file name on this system.
+fn exe(name: &str) -> String {
+    format!("{name}{}", std::env::consts::EXE_SUFFIX)
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 struct Installed {
     version: String,
@@ -48,16 +62,21 @@ fn sha256(path: &Path) -> std::io::Result<String> {
 }
 
 /// yt-dlp versions are dates, such as 2026.12.12, sometimes with a fourth part.
-fn newer(a: &str, b: &str) -> bool {
+pub fn newer(a: &str, b: &str) -> bool {
     let parts = |s: &str| s.split('.').map(|p| p.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>();
     parts(a) > parts(b)
 }
 
+/// Windows reads TEMP or TMP, macOS reads TMPDIR.
+fn temp_in<'a>(c: &'a mut Command, work: &WorkDir) -> &'a mut Command {
+    c.env("TEMP", &work.0).env("TMP", &work.0).env("TMPDIR", &work.0)
+}
+
 impl Tools {
     pub fn open(bundled: PathBuf, data: PathBuf) -> Result<Tools, String> {
-        for f in ["yt-dlp.exe", "yt-dlp.version", "ffmpeg.exe", "ffprobe.exe", "deno.exe"] {
-            if !bundled.join(f).is_file() {
-                return Err(format!("{} is missing. Install YTMusic again to restore it.", bundled.join(f).display()));
+        for f in [exe("yt-dlp"), "yt-dlp.version".into(), exe("ffmpeg"), exe("ffprobe"), exe("deno")] {
+            if !bundled.join(&f).is_file() {
+                return Err(format!("{} is missing. Install YTMusic again to restore it.", bundled.join(&f).display()));
             }
         }
         // Tauri can hand out \\?\ paths, which FFmpeg and yt-dlp don't always accept.
@@ -69,7 +88,7 @@ impl Tools {
     }
 
     fn ytdlp(&self) -> PathBuf {
-        self.data.join("tools").join("yt-dlp.exe")
+        self.data.join("tools").join(exe("yt-dlp"))
     }
 
     fn record(&self) -> PathBuf {
@@ -92,17 +111,17 @@ impl Tools {
                 return Ok(());
             }
         }
-        self.swap_in(&self.bundled.join("yt-dlp.exe"), &spare_version)
+        self.swap_in(&self.bundled.join(exe("yt-dlp")), &spare_version)
     }
 
-    /// Makes a copy of `exe` the working yt-dlp.
-    fn swap_in(&self, exe: &Path, version: &str) -> Result<(), String> {
+    /// Makes a copy of `from` the working yt-dlp.
+    fn swap_in(&self, from: &Path, version: &str) -> Result<(), String> {
         let dir = self.data.join("tools");
         let fail = |e: std::io::Error| format!("Could not set up yt-dlp in {}: {e}", dir.display());
         std::fs::create_dir_all(&dir).map_err(fail)?;
-        let new = dir.join("yt-dlp.new.exe");
-        if exe != new {
-            std::fs::copy(exe, &new).map_err(fail)?;
+        let new = dir.join(exe("yt-dlp.new"));
+        if from != new {
+            std::fs::copy(from, &new).map_err(fail)?;
         }
         let hash = sha256(&new).map_err(fail)?;
         std::fs::rename(&new, self.ytdlp()).map_err(fail)?;
@@ -118,25 +137,26 @@ impl Tools {
     }
 
     /// yt-dlp unpacks itself into the temp folder on every start. Pointing that
-    /// at `work` means a stopped download leaves nothing behind in Windows' own.
+    /// at `work` means a stopped download leaves nothing behind in the system's own.
     pub fn ytdlp_cmd(&self, work: &WorkDir) -> Command {
         let mut c = Command::new(self.ytdlp());
-        c.current_dir(&work.0).env("TEMP", &work.0).env("TMP", &work.0);
+        c.current_dir(&work.0);
+        temp_in(&mut c, work);
         c.args(["--ignore-config", "--encoding", "utf-8", "--no-js-runtimes", "--js-runtimes"]);
-        c.arg(format!("deno:{}", self.bundled.join("deno.exe").display()));
+        c.arg(format!("deno:{}", self.bundled.join(exe("deno")).display()));
         c.arg("--ffmpeg-location").arg(&self.bundled);
         c.arg("--cache-dir").arg(self.data.join("cache"));
         c
     }
 
     pub fn ffmpeg_cmd(&self) -> Command {
-        let mut c = Command::new(self.bundled.join("ffmpeg.exe"));
+        let mut c = Command::new(self.bundled.join(exe("ffmpeg")));
         c.args(["-hide_banner", "-nostdin", "-loglevel", "error", "-y"]);
         c
     }
 
     pub fn ffprobe_cmd(&self) -> Command {
-        let mut c = Command::new(self.bundled.join("ffprobe.exe"));
+        let mut c = Command::new(self.bundled.join(exe("ffprobe")));
         c.args(["-loglevel", "error"]);
         c
     }
@@ -164,15 +184,15 @@ impl Tools {
         let expected = sums
             .lines()
             .filter_map(|l| l.split_once(char::is_whitespace))
-            .find(|(_, name)| name.trim() == "yt-dlp.exe")
+            .find(|(_, name)| name.trim() == YTDLP_ASSET)
             .map(|(hash, _)| hash.to_lowercase())
-            .ok_or_else(|| format!("yt-dlp {version} lists no checksum for yt-dlp.exe, so it was not installed."))?;
+            .ok_or_else(|| format!("yt-dlp {version} lists no checksum for {YTDLP_ASSET}, so it was not installed."))?;
 
-        let new = self.data.join("tools").join("yt-dlp.new.exe");
+        let new = self.data.join("tools").join(exe("yt-dlp.new"));
         let failed = |e: std::io::Error| format!("Could not download yt-dlp {version}: {e}");
         // No overall time limit: 23 MB can take minutes on a slow line.
         let mut body = agent
-            .get(format!("{RELEASE_FILES}/{version}/yt-dlp.exe"))
+            .get(format!("{RELEASE_FILES}/{version}/{YTDLP_ASSET}"))
             .config()
             .timeout_global(None)
             .build()
@@ -190,10 +210,15 @@ impl Tools {
             if got != expected {
                 return Err(format!("yt-dlp {version} did not match its checksum (expected {expected}, got {got}). The current version stays in use."));
             }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(new, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+            }
             let work = self.work_dir()?;
             let mut out = String::new();
             let r = proc::run(
-                Command::new(new).args(["--ignore-config", "--version"]).env("TEMP", &work.0).env("TMP", &work.0),
+                temp_in(Command::new(new).args(["--ignore-config", "--version"]), &work),
                 &Stop::default(),
                 |l| out.push_str(l),
             );
@@ -219,7 +244,7 @@ pub fn agent() -> ureq::Agent {
         .tls_config(
             ureq::tls::TlsConfig::builder()
                 .provider(ureq::tls::TlsProvider::NativeTls)
-                // Windows' own certificate store; ureq's built-in list lacks some of Google's.
+                // The system's own certificate store; ureq's built-in list lacks some of Google's.
                 .root_certs(ureq::tls::RootCerts::PlatformVerifier)
                 .build(),
         )
@@ -269,7 +294,7 @@ mod tests {
         let d = crate::files::test_dir("update");
         let t = test_tools(&d);
         let before = sha256(&t.ytdlp()).unwrap();
-        let new = d.join("tools").join("yt-dlp.new.exe");
+        let new = d.join("tools").join(exe("yt-dlp.new"));
         std::fs::write(&new, "not a program").unwrap();
         let hash = sha256(&new).unwrap();
         assert!(t.accept(&new, "2999.01.01", "00").unwrap_err().contains("checksum"));

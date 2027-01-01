@@ -8,7 +8,8 @@ docs/releases/<version>.md (its first paragraph is what the app shows), run
 
 Signs the installer with ~/.ytmusic/updater.key (or YTMUSIC_UPDATER_KEY), checks
 the signature against the key inside the app, then puts the installer and
-latest.json on github.com/peltekovski/ytmusic-releases.
+latest.json on github.com/peltekovski/ytmusic-releases, where the app looks, and
+tags the same version in the source repository.
 Needs `gh`, logged in, and the Tauri CLI.
 """
 import datetime
@@ -23,6 +24,7 @@ import verify_update
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = "peltekovski/ytmusic-releases"
+SOURCE = "peltekovski/ytmusic"
 
 
 def fail(message):
@@ -60,6 +62,8 @@ def main():
     if not dry:
         if run("git", "status", "--porcelain"):
             fail("there are uncommitted changes; the release should match a commit")
+        if run("git", "rev-parse", "HEAD") != run("gh", "api", f"repos/{SOURCE}/commits/main", "--jq", ".sha"):
+            fail("this commit isn't the newest on GitHub's main; push first, so that the source matches the release")
         # An installer older than a file it is made from lacks that file's changes.
         built = os.path.getmtime(installer)
         newer = [f for f in run("git", "ls-files", "src-tauri", "ui").splitlines() if os.path.getmtime(os.path.join(ROOT, f)) > built]
@@ -95,7 +99,10 @@ def main():
         if want != got:
             fail(f"{os.path.basename(path)} is {want} bytes here but {got} on GitHub; delete the draft {tag} there and run this again")
     run("gh", "release", "edit", tag, "--repo", REPO, "--draft=false", "--latest")
-    print(f"published https://github.com/{REPO}/releases/tag/{tag}")
+    link = f"https://github.com/{REPO}/releases/tag/{tag}"
+    notes = f"**Windows installer: [{name}]({link})**\n\nMac: build it from the source below, see [BUILDING.md](https://github.com/{SOURCE}/blob/{tag}/BUILDING.md).\n\n{latest['notes']}"
+    run("gh", "release", "create", tag, "--repo", SOURCE, "--target", run("git", "rev-parse", "HEAD"), "--title", f"YTMusic {version}", "--notes", notes)
+    print(f"published {link}\nsource at https://github.com/{SOURCE}/releases/tag/{tag}")
 
 
 if __name__ == "__main__":
